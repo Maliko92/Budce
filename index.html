@@ -197,7 +197,9 @@ details summary{cursor:pointer;font-weight:600}
 .gspays{font-size:.82rem;color:var(--muted)}
 .gspays li{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:2px 0}
 .gspays li[data-bal]{cursor:pointer}
+.gspays li[data-it]{cursor:pointer}
 .gspays .dn{color:var(--ok)} .gspays .up{color:var(--warn)}
+.gsum .sep{border-top:1px solid var(--line);margin-top:4px;padding-top:4px}
 /* oils and fluids: last change, next change, what is left */
 .odoline{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:9px 12px;border-radius:10px;background:var(--accent-soft);font-size:.9rem;cursor:pointer;border:0;color:var(--fg);font:inherit;text-align:left;width:100%}
 .odoline b{font-family:var(--f-num);font-size:1.05rem}
@@ -557,7 +559,6 @@ details summary{cursor:pointer;font-weight:600}
       <div class="lgr"><span id="lgSpentLbl">Bu ayın xərci</span><b id="lgSpent"></b></div>
       <div class="lgr kid"><span>ödənişlər (kredit, taksit, kommunal)</span><b id="lgPay"></b></div>
       <div class="lgr kid"><span>gündəlik xərclər</span><b id="lgDaily"></b></div>
-      <div class="lgr kid" id="lgCardRow"><span id="lgCardLbl"></span><b id="lgCard"></b></div>
       <div class="lgr res" id="lgOwnRow"><span id="lgOwnLbl">Bu ayın öz qalığı</span><b id="lgOwn"></b></div>
       <div class="lgr" id="lgCarryRow"><span id="lgCarryLbl">Keçən aydan</span><b id="lgCarry"></b></div>
       <div class="lgr total"><span id="lgTotalLbl">Cəmi qalıq</span><b id="lgTotal"></b></div>
@@ -701,9 +702,10 @@ details summary{cursor:pointer;font-weight:600}
       <div class="label">Kart borcu (taksit + güzəşt)</div>
       <div class="gsum" id="gsSum"></div>
       <div class="gsrow">
-        <div class="field"><label class="label" for="gsBal">Qalıq borc, ₼</label><input id="gsBal" type="number" inputmode="decimal" step="0.01" min="0" placeholder="0.00"></div>
-        <div class="field"><label class="label" for="gsBalDate">Tarix</label><input id="gsBalDate" type="date"></div>
+        <div class="field"><label class="label" for="gsPay">Karta ödədim, ₼</label><input id="gsPay" type="number" inputmode="decimal" step="0.01" min="0" placeholder="0.00"></div>
+        <div class="field"><label class="label" for="gsBal">Bankdakı borc, ₼</label><input id="gsBal" type="number" inputmode="decimal" step="0.01" min="0" placeholder="0.00"></div>
       </div>
+      <div class="field"><label class="label" for="gsBalDate">Tarix</label><input id="gsBalDate" type="date"></div>
       <ul class="gspays" id="gsList"></ul>
     </div>
     <div class="btnrow"><button class="btn primary" type="submit">Yadda saxla</button><button class="btn" type="button" id="gsClose">Bağla</button></div>
@@ -962,6 +964,21 @@ function migrateV16(){
   moveHousehold();
   plan.v16=true; lsSet("plan",plan);
 }
+// two bank balances a few days apart where the debt fell: that was a payment (written earlier as "debt before paying").
+// It becomes a payment of the difference on the first day, and the debt after it on that day.
+function migrateV17(){
+  if(plan.v17) return;
+  const c=plan.card;
+  if(c&&Array.isArray(c.bal)&&!(c.pays&&c.pays.length)){
+    const b=c.bal.slice().sort((p,q)=>p.d.localeCompare(q.d)), pays=[]; let out=[], i=0;
+    while(i<b.length){const s1=b[i], s2=b[i+1];
+      if(s2&&Number(s2.v)<Number(s1.v)&&(Date.parse(s2.d)-Date.parse(s1.d))/864e5<=3){
+        pays.push({id:"p"+s1.d.replace(/-/g,""),d:s1.d,a:rnd2(Number(s1.v)-Number(s2.v))}); out.push({d:s1.d,v:Number(s2.v)}); i+=2;}
+      else{out.push(s1); i++;}}
+    if(pays.length){c.bal=out; c.pays=pays;}
+  }
+  plan.v17=true; lsSet("plan",plan);
+}
 function moveHousehold(){
   let moved=0; expenses.forEach(e=>{if(e.cat!=="evesya"&&/manatliq|1001|xirdavat/.test(norm(e.note||""))){e.cat="evesya"; moved++;}});
   if(moved) lsSet("expenses",expenses);
@@ -1014,7 +1031,7 @@ function migrateBanks(){
 }
 async function boot(){
   plan=lsGet("plan",plan); expenses=lsGet("expenses",[]); paid=lsGet("paid",{}); car=lsGet("car",[]);
-  migratePlan(); migrateBanks(); migrateV3(); migrateV4(); migrateV5(); migrateV6(); migrateV7(); migrateV8(); migrateV9(); migrateV10(); migrateV11(); migrateV12(); migrateV13(); migrateV14(); migrateV15(); migrateV16();
+  migratePlan(); migrateBanks(); migrateV3(); migrateV4(); migrateV5(); migrateV6(); migrateV7(); migrateV8(); migrateV9(); migrateV10(); migrateV11(); migrateV12(); migrateV13(); migrateV14(); migrateV15(); migrateV16(); migrateV17();
   $("status").textContent="Məlumatlar bu telefonda saxlanılır.";
   try{ if(navigator.storage&&navigator.storage.persist) navigator.storage.persist() }catch(e){}
   let seen=null; try{seen=localStorage.getItem("welcomeDone")}catch(e){}
@@ -1072,7 +1089,7 @@ const isFutureM=mk=>{const [y,m]=mk.split("-").map(Number); return y*12+m-1>curI
 const beforeStart=mk=>!!plan.start&&mk<plan.start;
 const monthCounts=mk=>{if(beforeStart(mk)) return false; const pm=paid[mk]||{}; return !isFutureM(mk)&&mk===`${now.getFullYear()}-${pad(now.getMonth()+1)}`
   ||expenses.some(e=>e.month===mk)||incomeSet(mk)||extraFor(mk)>0||plan.fixed.some(f=>pm[f.key])
-  ||(!!plan.card&&cardBal().some(x=>x.d.slice(0,7)===mk));};
+;};
 // salary the year counts: what was written; for this month and earlier ones the usual salary until it is written
 const salaryCounted=mk=>incomeSet(mk)||!isFutureM(mk)?incomeFor(mk):0;
 const fixedTotalFor=mk=>rnd2(plan.fixed.reduce((t,f)=>t+dueAmount(f,mk),0));
@@ -1217,17 +1234,12 @@ function renderIncome(mk){
   const T=yearTable(y), i=m-1, net=T.net.vals[i], cin=T.carry.vals[i], est=T.inc.est&&T.inc.est[i];
   $("incLeft").hidden=net==null;
   if(net!=null){
-    // the card apart: what was bought by card and not paid yet (−), or paid to the card for earlier purchases (+);
-    // the payments line then matches the ticked list above
-    const v=r=>Number(r.vals[i]||0), ca=Number(T.cardAdj[i]||0), inc=v(T.inc), pay=rnd2(v(T.loans)+v(T.bills)-ca), daily=v(T.daily), spent=v(T.all), own=rnd2(inc-spent);
+    const v=r=>Number(r.vals[i]||0), inc=v(T.inc), pay=rnd2(v(T.loans)+v(T.bills)), daily=v(T.daily), spent=v(T.all), own=rnd2(inc-spent);
     const sg=x=>(x<0?"−":x>0?"+":"")+fmt0(Math.abs(x))+" ₼", put=(id,t,c)=>{$(id).textContent=t; $(id).style.color=c||"";};
     const col=x=>x<0?"var(--bad)":"var(--ok)";
     put("lgInc",(est?"≈":"")+fmt0(inc)+" ₼");
     $("lgSpentLbl").textContent=`${MGEN[m-1]} xərci`; put("lgSpent",fmt0(spent)+" ₼");
     put("lgPay",fmt0(pay)+" ₼"); put("lgDaily",fmt0(daily)+" ₼");
-    $("lgCardRow").hidden=!ca;
-    if(ca){$("lgCardLbl").textContent=ca<0?"kartla alınıb (gələn ay ödənir)":"kart borcuna ödənilib";
-      put("lgCard",(ca<0?"−":"")+fmt0(Math.abs(ca))+" ₼");}
     // the month before that counted (the carry comes from it)
     let j=i-1; while(j>=0&&T.net.vals[j]==null) j--; const from=j>=0?j:11;
     const two=cin!=null;
@@ -1264,7 +1276,7 @@ function renderMonthPay(){
   plan.fixed.forEach(f=>{
     if(card&&f.key===card.taksit){
       const tDue=dueAmount(f,mk), tOn=!!pm[f.key], curMk=TODAY.slice(0,7), known=cardKnown();
-      const bal=cardDebtAt(mk>=curMk?null:`${mk}-31`), mv=cardMoves(mk);
+      const cm=cardMonth(mk), bal=cm.end, mv=cm;
       if(tDue>0){total+=tDue; n++; if(tOn){paidS+=tDue; done++}}
       const st=tDue&&!tOn?(mk>=fd&&idx<nowIdx?"late":"open"):(tDue||mv.paid>0)?"on":(known||bal>0)?"open":"empty";
       const tag=[tDue?`T ${fmt0(tDue)}${tOn?" ✓":""}`:"",mv.paid>0?`ödənilib ${fmt0(mv.paid)}`:"",st!=="empty"?"qalıq borc":""].filter(Boolean).join(" · ");
@@ -1873,7 +1885,8 @@ function yearTable(Y){
   /* the card, as in the spreadsheet's card row: what its debt went down by in the month (repayments − card use).
      Card purchases are on the Day page, so this adds only the money that really left. Taksit is part of that drop;
      in a month with no balances written, the taksit ✓ as before. */
-  const cardSpent=(f,key)=>{if(beforeStart(key)) return null; const mv=cardMoves(key); return mv.paid||mv.used?rnd2(mv.paid-mv.used):paidAmt(f,key);};
+  // the card counts by its taksit ✓ only: its purchases are daily expenses already, so paying the card is not spending again
+  const cardSpent=(f,key)=>paidAmt(f,key);
   const loanRows=plan.fixed.filter(isLoan).map(f=>{
     const isCard=card&&f.key===card.taksit, vals=M.map(x=>isCard?cardSpent(f,x.key):paidAmt(f,x.key)), left=f.debt?debtLeft(f):null;
     if(!isCard&&f.debt&&left<=0&&!vals.some(v=>v!=null)) return null;
@@ -1904,10 +1917,7 @@ function yearTable(Y){
   const dv=M.map(x=>x.active?rnd2(debtFs.reduce((t,f)=>t+debtLeft(f,x.key),0)+(card?cardDebtAt(`${x.key}-31`):0)):null);
   const last=[...dv].reverse().find(v=>v!=null);
   const debt=row("Borc qalığı",dv,{cls:"info",sub:"ayın sonunda",total:last==null?null:last});
-  const tfc=card&&plan.fixed.find(f=>f.key===card.taksit);
-  const cardAdj=M.map(x=>{if(!tfc||beforeStart(x.key)) return 0; const mv=cardMoves(x.key); if(!(mv.paid||mv.used)) return 0;
-    return rnd2(mv.paid-mv.used-(paidAmt(tfc,x.key)||0));});
-  return {M,rows:[inc,carry,loans,bills,daily,all,net,debt],inc,carry,loans,bills,daily,all,net,cardAdj};
+  return {M,rows:[inc,carry,loans,bills,daily,all,net,debt],inc,carry,loans,bills,daily,all,net};
 }
 function renderYearTable(){
   const T=yearTable(yCur);
@@ -1943,22 +1953,29 @@ const gLeft=(g,upto)=>g?Math.max(0,rnd2(Number(g.amount||0)-gPaid(g,upto))):0;
 function cardOpenGrace(upto){
   return rnd2(Object.entries((plan.card&&plan.card.months)||{}).filter(([k])=>!upto||prevKey(k)<=upto.slice(0,7)).reduce((t,[,g])=>t+gLeft(g,upto),0));
 }
-/* The card's real debt (instalment + grace) is written from the bank: plan.card.bal = [{d:"YYYY-MM-DD", v}].
-   The app works out the rest: a drop between two balances was paid, a rise was card use. */
+/* The card (Birkart). Two things are written: what the bank shows as the debt (taksit + grace together),
+   plan.card.bal = [{d, v}], and the money put on the card, plan.card.pays = [{id, d, a}]. On the same day a payment
+   comes before the bank balance. From these the app works out the debt on any day and, for a month, what was
+   used by card and what was paid. Card purchases are already daily expenses, so paying the card is not an expense. */
 const cardBal=()=>((plan.card&&plan.card.bal)||[]).slice().sort((a,b)=>a.d.localeCompare(b.d));
-// the card debt at the end of day `upto` (or now); before the first balance written, the old way (instalment left + grace debts)
+const cardPays=()=>((plan.card&&plan.card.pays)||[]).slice().sort((a,b)=>a.d.localeCompare(b.d));
+const sumPays=f=>rnd2(cardPays().filter(f).reduce((t,p)=>t+Number(p.a||0),0));
+// the card debt at the end of day `upto` (or now): the last bank balance, less what was paid after it;
+// before the first bank balance, the old way (taksit left + grace debts)
 function cardDebtAt(upto){
-  const last=cardBal().filter(x=>!upto||x.d<=upto).pop(); if(last) return rnd2(Number(last.v)||0);
+  const s=cardBal().filter(x=>!upto||x.d<=upto).pop();
+  if(s) return rnd2(Number(s.v||0)-sumPays(p=>p.d>s.d&&(!upto||p.d<=upto)));
   const tf=plan.card&&plan.fixed.find(f=>f.key===plan.card.taksit), t=tf&&tf.debt?debtLeft(tf,upto?upto.slice(0,7):undefined):0;
   return rnd2(t+cardOpenGrace(upto));
 }
-// in month mk: what was paid (drops) and used (rises), each balance against the one before it
-function cardMoves(mk){
-  const b=cardBal(); let pd=0, used=0;
-  b.forEach((x,i)=>{if(i===0||x.d.slice(0,7)!==mk) return; const d=rnd2(Number(x.v)-Number(b[i-1].v)); if(d<0) pd-=d; else used+=d;});
-  return {paid:rnd2(pd),used:rnd2(used)};
+// the month on the card: debt at its start, used by card, paid, debt at its end.
+// "used" is known when a bank balance was written in the month and one before it.
+function cardMonth(mk){
+  const b=cardBal(), had=b.some(x=>x.d<`${mk}-01`), known=b.some(x=>x.d.slice(0,7)===mk);
+  const start=cardDebtAt(`${mk}-00`), end=cardDebtAt(`${mk}-31`), paidM=sumPays(p=>p.d.slice(0,7)===mk);
+  return {start:had?start:null, end, paid:paidM, used:had&&known?rnd2(end-start+paidM):null, known};
 }
-const cardKnown=()=>cardBal().length>0||Object.values((plan.card&&plan.card.months)||{}).some(g=>Number(g.amount)>0);
+const cardKnown=()=>cardBal().length>0||cardPays().length>0||Object.values((plan.card&&plan.card.months)||{}).some(g=>Number(g.amount)>0);
 function cardFree(){const c=plan.card; return c?rnd2(Number(c.limit||0)-cardDebtAt()):0;}
 async function togglePaid(mk,fk){
   paid[mk]={...(paid[mk]||{}),[fk]:!(paid[mk]&&paid[mk][fk])};
@@ -2095,7 +2112,7 @@ function applyBackup(d,from){
     toast(from==="gh"?"GitHub-dakı fayl tanınmadı":"Bu fayl tanınmadı. Ailə Büdcəsindən saxlanmış .json faylını seçin"); return false;}
   if(expenses.length&&!confirm(`Telefondakı ${expenses.length} xərc ${from==="gh"?"GitHub-dakı":"fayldakı"} ${d.expenses.length} xərclə əvəz olunacaq. Davam edilsin?`)) return false;
   const old16=!d.plan.v16;
-  plan=d.plan; paid=d.paid||{}; migratePlan(); migrateBanks(); migrateV3(); migrateV4(); migrateV5(); migrateV6(); migrateV7(); migrateV8(); migrateV9(); migrateV10(); migrateV11(); migrateV12(); migrateV13(); migrateV14(); migrateV15(); migrateV16();
+  plan=d.plan; paid=d.paid||{}; migratePlan(); migrateBanks(); migrateV3(); migrateV4(); migrateV5(); migrateV6(); migrateV7(); migrateV8(); migrateV9(); migrateV10(); migrateV11(); migrateV12(); migrateV13(); migrateV14(); migrateV15(); migrateV16(); migrateV17();
   expenses=d.expenses.filter(e=>e&&e.date&&e.month&&Number(e.amount)>0).map((e,i)=>({...e,id:String(e.id||("r"+Date.now()+i)),amount:Number(e.amount),cat:e.cat==="benzin"&&!plan.cats.some(c=>c.key==="benzin")?"avto":e.cat==="fond"&&!plan.cats.some(c=>c.key==="fond")?"diger":e.cat}));
   if(old16) moveHousehold();             // a backup from before the household goods category
   if(Array.isArray(d.car)){car=d.car; lsSet("car",car);}
@@ -2437,7 +2454,7 @@ $("mpList").addEventListener("click",ev=>{
   togglePaid(key,fk);
 });
 // one sheet per month for the card: tick the instalment, write/tick the grace debt
-let gsKey=null, gsEditD=null;            // gsEditD: the day of the balance loaded for editing
+let gsKey=null, gsEditD=null, gsEditP=null;   // the bank balance (its day) or the payment (its id) loaded for editing
 function openGrace(key){
   if(!plan.card) return; gsKey=key;
   const c=plan.card, [y,m]=key.split("-").map(Number), curMk=TODAY.slice(0,7);
@@ -2446,41 +2463,50 @@ function openGrace(key){
   $("gsTPart").hidden=!tf||(tDue<=0&&!tOn);
   $("gsTTxt").textContent=`${tf?fmt(tDue||tf.amount):0} ₼ ödənilib`;
   $("gsTPaid").checked=tOn;
-  $("gsBal").value=""; gsEditD=null; $("gsBalDate").value=key>=curMk?TODAY:`${key}-${pad(new Date(y,m,0).getDate())}`;
+  $("gsPay").value=""; $("gsBal").value=""; gsEditD=null; gsEditP=null;
+  $("gsBalDate").value=key===curMk?TODAY:key<curMk?`${key}-${pad(new Date(y,m,0).getDate())}`:`${key}-01`;
   drawCard(key); $("graceSheet").hidden=false;
 }
 function drawCard(mk){
-  const c=plan.card, b=cardBal(), curMk=TODAY.slice(0,7), known=b.length>0;
-  const bal=cardDebtAt(mk>=curMk?null:`${mk}-31`), start=b.filter(x=>x.d<`${mk}-01`).pop(), mv=cardMoves(mk), lim=Number(c.limit||0);
+  const c=plan.card, cm=cardMonth(mk), lim=Number(c.limit||0), [y,m]=mk.split("-").map(Number);
   const R=(t,v,cls="")=>`<div class="${cls}"><span>${t}</span><b>${v}</b></div>`;
-  $("gsSum").innerHTML=(start?R("Ayın əvvəlində",fmt(start.v)+" ₼"):"")+(mv.used>0?R("İstifadə","+"+fmt(mv.used)+" ₼"):"")+
-    (mv.paid>0?R("Ödənilib",fmt(mv.paid)+" ₼"):"")+R("Qalıq borc",(known?"":"≈")+fmt(bal)+" ₼","left"+(bal<=0?" ok":""))+
-    (lim>0?R("Boş limit",fmt(rnd2(lim-bal))+" ₼"):"");
-  // this month's balances (or the latest few), each with its change against the one before
-  const idx=new Map(b.map((x,i)=>[x.d,i]));
-  let list=b.filter(x=>x.d.slice(0,7)===mk); if(!list.length) list=b.slice(-3);
-  $("gsList").innerHTML=list.slice().reverse().map(x=>{const i=idx.get(x.d), prev=i>0?b[i-1]:null, d=prev?rnd2(Number(x.v)-Number(prev.v)):0;
-    return `<li data-bal="${x.d}"><span>${dFull(x.d)} · <b>${fmt(x.v)} ₼</b>${d?` <span class="${d<0?"dn":"up"}">${d<0?"−":"+"}${fmt(Math.abs(d))}</span>`:""}</span>`+
-      `<button type="button" class="x" data-del="${x.d}" aria-label="Sil">×</button></li>`;}).join("");
+  $("gsSum").innerHTML=R("Ayın əvvəlində borc",cm.start==null?"—":fmt(cm.start)+" ₼")+
+    R("Bu ay kartla istifadə",cm.used==null?"—":"+"+fmt(cm.used)+" ₼")+
+    R("Bu ay karta ödənilib",(cm.paid?"−":"")+fmt(cm.paid)+" ₼")+
+    R("Qalıq borc",fmt(cm.end)+" ₼","left sep"+(cm.end<=0?" ok":""))+
+    (lim>0?R("Boş limit",fmt(rnd2(lim-cm.end))+" ₼"):"");
+  // what was written this month (or the latest few): payments and bank balances, newest first
+  const items=[...cardPays().map(p=>({t:"p",k:p.id,d:p.d,v:p.a})),...cardBal().map(b=>({t:"b",k:b.d,d:b.d,v:b.v}))]
+    .sort((a,b)=>b.d.localeCompare(a.d)||(a.t==="b"?-1:1));
+  let list=items.filter(x=>x.d.slice(0,7)===mk); if(!list.length) list=items.slice(0,3);
+  $("gsList").innerHTML=list.map(x=>`<li data-it="${x.t}|${esc(String(x.k))}"><span>${dNum(x.d)} · ${x.t==="p"?`<span class="dn">karta ödənilib</span>`:"bankda borc"} <b>${fmt(x.v)} ₼</b></span>`+
+      `<button type="button" class="x" data-rm="${x.t}|${esc(String(x.k))}" aria-label="Sil">×</button></li>`).join("");
 }
 $("gsList").addEventListener("click",async ev=>{
-  const x=ev.target.closest("[data-del]");
-  if(x){plan.card.bal=(plan.card.bal||[]).filter(b=>b.d!==x.dataset.del); drawCard(gsKey); render();
-    try{await savePlan(); toast("Silindi")}catch(e){toast("Yadda saxlanmadı")} return;}
-  const li=ev.target.closest("[data-bal]"); if(!li) return;
-  const e=(plan.card.bal||[]).find(b=>b.d===li.dataset.bal); if(e){$("gsBal").value=e.v; $("gsBalDate").value=e.d; gsEditD=e.d; $("gsBal").focus();}
+  const c=plan.card, x=ev.target.closest("[data-rm]");
+  if(x){const [t,k]=x.dataset.rm.split("|");
+    if(t==="p") c.pays=(c.pays||[]).filter(p=>p.id!==k); else c.bal=(c.bal||[]).filter(b=>b.d!==k);
+    drawCard(gsKey); render(); try{await savePlan(); toast("Silindi")}catch(e){toast("Yadda saxlanmadı")} return;}
+  const li=ev.target.closest("[data-it]"); if(!li) return;
+  const [t,k]=li.dataset.it.split("|");
+  if(t==="p"){const p=(c.pays||[]).find(p=>p.id===k); if(p){$("gsPay").value=p.a; $("gsBal").value=""; $("gsBalDate").value=p.d; gsEditP=p.id; gsEditD=null; $("gsPay").focus();}}
+  else{const b=(c.bal||[]).find(b=>b.d===k); if(b){$("gsBal").value=b.v; $("gsPay").value=""; $("gsBalDate").value=b.d; gsEditD=b.d; gsEditP=null; $("gsBal").focus();}}
 });
-function closeGrace(){$("graceSheet").hidden=true; gsKey=null; gsEditD=null}
+function closeGrace(){$("graceSheet").hidden=true; gsKey=null; gsEditD=null; gsEditP=null}
 $("gsForm").addEventListener("submit",async ev=>{
   ev.preventDefault(); if(!gsKey||!plan.card) return;
-  const key=gsKey, c=plan.card, tf=plan.fixed.find(f=>f.key===c.taksit);
+  const key=gsKey, c=plan.card, tf=plan.fixed.find(f=>f.key===c.taksit), d=$("gsBalDate").value||TODAY;
   let paidChanged=false;
   if(tf&&!$("gsTPart").hidden){const want=$("gsTPaid").checked, was=!!(paid[key]&&paid[key][tf.key]);
     if(want!==was){paid[key]={...(paid[key]||{}),[tf.key]:want}; paidChanged=true;}}
-  // the real debt from the bank; a balance written for the same day replaces the old one (0 is a real balance)
-  const v=$("gsBal").value.trim();
-  if(v!==""){const a=rnd2(parseFloat(v)); if(!(a>=0)){toast("Məbləği yazın"); return;}
-    const d=$("gsBalDate").value||TODAY; c.bal=[...(c.bal||[]).filter(x=>x.d!==d&&x.d!==gsEditD),{d,v:a}].sort((p,q)=>p.d.localeCompare(q.d));}
+  // money put on the card
+  const pv=$("gsPay").value.trim();
+  if(pv!==""){const a=rnd2(parseFloat(pv)); if(!(a>0)){toast("Ödənişin məbləğini yazın"); return;}
+    c.pays=(c.pays||[]).filter(p=>p.id!==gsEditP); c.pays.push({id:gsEditP||("p"+Date.now().toString(36)),d,a});}
+  // the debt the bank shows; one per day, a new one for the same day replaces it (0 is a real balance)
+  const bv=$("gsBal").value.trim();
+  if(bv!==""){const a=rnd2(parseFloat(bv)); if(!(a>=0)){toast("Borcun məbləğini yazın"); return;}
+    c.bal=[...(c.bal||[]).filter(x=>x.d!==d&&x.d!==gsEditD),{d,v:a}].sort((p,q)=>p.d.localeCompare(q.d));}
   closeGrace(); render();
   try{ if(paidChanged) await savePaid(key); await savePlan(); toast("Yadda saxlanıldı") }catch(x){toast("Yadda saxlanmadı")}
 });
