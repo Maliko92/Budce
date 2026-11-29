@@ -584,12 +584,13 @@ details summary{cursor:pointer;font-weight:600}
     <form class="cardform" id="gsForm">
       <div class="gsrow">
         <div class="field"><label class="label" for="gsPay">Karta ödədim, ₼</label><input id="gsPay" type="number" inputmode="decimal" step="0.01" min="0" placeholder="0.00"></div>
-        <div class="field"><label class="label" for="gsBal">Bankdakı borc, ₼</label><input id="gsBal" type="number" inputmode="decimal" step="0.01" min="0" placeholder="0.00"></div>
+        <div class="field"><label class="label" for="gsPayDate">Tarix</label><input id="gsPayDate" type="date"></div>
       </div>
       <div class="gsrow">
+        <div class="field"><label class="label" for="gsBal">Bankdakı borc, ₼</label><input id="gsBal" type="number" inputmode="decimal" step="0.01" min="0" placeholder="0.00"></div>
         <div class="field"><label class="label" for="gsBalDate">Tarix</label><input id="gsBalDate" type="date"></div>
-        <button class="btn primary" type="submit">Yadda saxla</button>
       </div>
+      <button class="btn primary" type="submit">Yadda saxla</button>
     </form>
     <ul class="gspays" id="gsList"></ul>
   </section>
@@ -2473,7 +2474,7 @@ function renderCardPanel(mk){
   $("gsTitle").textContent=`${plan.card.name||"Kart"} · ${MONTHS[m-1]}`;
   if(gsKey!==mk){            // another month: empty fields, its own default day
     gsKey=mk; gsEditD=null; gsEditP=null; $("gsPay").value=""; $("gsBal").value="";
-    $("gsBalDate").value=mk===curMk?TODAY:mk<curMk?`${mk}-${pad(new Date(y,m,0).getDate())}`:`${mk}-01`;
+    $("gsPayDate").value=$("gsBalDate").value=mk===curMk?TODAY:mk<curMk?`${mk}-${pad(new Date(y,m,0).getDate())}`:`${mk}-01`;
   }
   drawCard(mk);
 }
@@ -2505,16 +2506,16 @@ $("gsList").addEventListener("click",async ev=>{
       if(gsKey) drawCard(gsKey); render(); await savePlan();});}catch(e){toast("Yadda saxlanmadı")} return;}
   const li=ev.target.closest("[data-it]"); if(!li) return;
   const [t,k]=li.dataset.it.split("|");
-  if(t==="p"){const p=(c.pays||[]).find(p=>p.id===k); if(p){$("gsPay").value=p.a; $("gsBal").value=""; $("gsBalDate").value=p.d; gsEditP=p.id; gsEditD=null; $("gsPay").focus();}}
-  else{const b=(c.bal||[]).find(b=>b.d===k); if(b){$("gsBal").value=b.v; $("gsPay").value=""; $("gsBalDate").value=b.d; gsEditD=b.d; gsEditP=null; $("gsBal").focus();}}
+  if(t==="p"){const p=(c.pays||[]).find(p=>p.id===k); if(p){$("gsPay").value=p.a; $("gsPayDate").value=p.d; gsEditP=p.id; $("gsPay").focus();}}
+  else{const b=(c.bal||[]).find(b=>b.d===k); if(b){$("gsBal").value=b.v; $("gsBalDate").value=b.d; gsEditD=b.d; $("gsBal").focus();}}
 });
 $("gsForm").addEventListener("submit",async ev=>{
   ev.preventDefault(); if(!gsKey||!plan.card) return;
-  const c=plan.card, d=$("gsBalDate").value||TODAY;
+  const c=plan.card, dp=$("gsPayDate").value||TODAY, d=$("gsBalDate").value||TODAY;
   // money put on the card
   const pv=$("gsPay").value.trim();
   if(pv!==""){const a=rnd2(parseFloat(pv)); if(!(a>0)){toast("Ödənişin məbləğini yazın"); return;}
-    c.pays=(c.pays||[]).filter(p=>p.id!==gsEditP); c.pays.push({id:gsEditP||("p"+Date.now().toString(36)),d,a});}
+    c.pays=(c.pays||[]).filter(p=>p.id!==gsEditP); c.pays.push({id:gsEditP||("p"+Date.now().toString(36)),d:dp,a});}
   // the debt the bank shows; one per day, a new one for the same day replaces it (0 is a real balance)
   const bv=$("gsBal").value.trim();
   if(bv!==""){const a=rnd2(parseFloat(bv)); if(!(a>=0)){toast("Borcun məbləğini yazın"); return;}
