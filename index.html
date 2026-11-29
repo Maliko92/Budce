@@ -555,8 +555,9 @@ details summary{cursor:pointer;font-weight:600}
     <div class="ledger" id="incLeft" hidden>
       <div class="lgr"><span>Gəlir</span><b id="lgInc"></b></div>
       <div class="lgr"><span id="lgSpentLbl">Bu ayın xərci</span><b id="lgSpent"></b></div>
-      <div class="lgr kid"><span>ödənişlər (kredit, kart, kommunal)</span><b id="lgPay"></b></div>
+      <div class="lgr kid"><span>ödənişlər (kredit, taksit, kommunal)</span><b id="lgPay"></b></div>
       <div class="lgr kid"><span>gündəlik xərclər</span><b id="lgDaily"></b></div>
+      <div class="lgr kid" id="lgCardRow"><span id="lgCardLbl"></span><b id="lgCard"></b></div>
       <div class="lgr res" id="lgOwnRow"><span id="lgOwnLbl">Bu ayın öz qalığı</span><b id="lgOwn"></b></div>
       <div class="lgr" id="lgCarryRow"><span id="lgCarryLbl">Keçən aydan</span><b id="lgCarry"></b></div>
       <div class="lgr total"><span id="lgTotalLbl">Cəmi qalıq</span><b id="lgTotal"></b></div>
@@ -1216,12 +1217,17 @@ function renderIncome(mk){
   const T=yearTable(y), i=m-1, net=T.net.vals[i], cin=T.carry.vals[i], est=T.inc.est&&T.inc.est[i];
   $("incLeft").hidden=net==null;
   if(net!=null){
-    const v=r=>Number(r.vals[i]||0), inc=v(T.inc), pay=rnd2(v(T.loans)+v(T.bills)), daily=v(T.daily), spent=v(T.all), own=rnd2(inc-spent);
+    // the card apart: what was bought by card and not paid yet (−), or paid to the card for earlier purchases (+);
+    // the payments line then matches the ticked list above
+    const v=r=>Number(r.vals[i]||0), ca=Number(T.cardAdj[i]||0), inc=v(T.inc), pay=rnd2(v(T.loans)+v(T.bills)-ca), daily=v(T.daily), spent=v(T.all), own=rnd2(inc-spent);
     const sg=x=>(x<0?"−":x>0?"+":"")+fmt0(Math.abs(x))+" ₼", put=(id,t,c)=>{$(id).textContent=t; $(id).style.color=c||"";};
     const col=x=>x<0?"var(--bad)":"var(--ok)";
     put("lgInc",(est?"≈":"")+fmt0(inc)+" ₼");
     $("lgSpentLbl").textContent=`${MGEN[m-1]} xərci`; put("lgSpent",fmt0(spent)+" ₼");
     put("lgPay",fmt0(pay)+" ₼"); put("lgDaily",fmt0(daily)+" ₼");
+    $("lgCardRow").hidden=!ca;
+    if(ca){$("lgCardLbl").textContent=ca<0?"kartla alınıb (gələn ay ödənir)":"kart borcuna ödənilib";
+      put("lgCard",(ca<0?"−":"")+fmt0(Math.abs(ca))+" ₼");}
     // the month before that counted (the carry comes from it)
     let j=i-1; while(j>=0&&T.net.vals[j]==null) j--; const from=j>=0?j:11;
     const two=cin!=null;
@@ -1898,7 +1904,10 @@ function yearTable(Y){
   const dv=M.map(x=>x.active?rnd2(debtFs.reduce((t,f)=>t+debtLeft(f,x.key),0)+(card?cardDebtAt(`${x.key}-31`):0)):null);
   const last=[...dv].reverse().find(v=>v!=null);
   const debt=row("Borc qalığı",dv,{cls:"info",sub:"ayın sonunda",total:last==null?null:last});
-  return {M,rows:[inc,carry,loans,bills,daily,all,net,debt],inc,carry,loans,bills,daily,all,net};
+  const tfc=card&&plan.fixed.find(f=>f.key===card.taksit);
+  const cardAdj=M.map(x=>{if(!tfc||beforeStart(x.key)) return 0; const mv=cardMoves(x.key); if(!(mv.paid||mv.used)) return 0;
+    return rnd2(mv.paid-mv.used-(paidAmt(tfc,x.key)||0));});
+  return {M,rows:[inc,carry,loans,bills,daily,all,net,debt],inc,carry,loans,bills,daily,all,net,cardAdj};
 }
 function renderYearTable(){
   const T=yearTable(yCur);
