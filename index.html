@@ -202,6 +202,8 @@ details summary{cursor:pointer;font-weight:600}
 .gspays li[data-it]{cursor:pointer}
 .gspays .dn{color:var(--ok)} .gspays .up{color:var(--warn)}
 .gsum .sep{border-top:1px solid var(--line);margin-top:4px;padding-top:4px}
+.cardform{display:flex;flex-direction:column;gap:8px}
+.cardform .gsrow{align-items:end}
 /* oils and fluids: last change, next change, what is left */
 .odoline{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:9px 12px;border-radius:10px;background:var(--accent-soft);font-size:.9rem;cursor:pointer;border:0;color:var(--fg);font:inherit;text-align:left;width:100%}
 .odoline b{font-family:var(--f-num);font-size:1.05rem}
@@ -576,6 +578,22 @@ details summary{cursor:pointer;font-weight:600}
     <div class="note">Ödəyəndə sətrə toxunun, yenidən toxunsanız geri alınır.</div>
   </section>
 
+  <section class="panel" aria-label="Kart" id="cardPanel">
+    <div class="top"><h2 id="gsTitle">Birkart</h2><span class="sub">taksit + güzəşt borcu</span></div>
+    <div class="gsum" id="gsSum"></div>
+    <form class="cardform" id="gsForm">
+      <div class="gsrow">
+        <div class="field"><label class="label" for="gsPay">Karta ödədim, ₼</label><input id="gsPay" type="number" inputmode="decimal" step="0.01" min="0" placeholder="0.00"></div>
+        <div class="field"><label class="label" for="gsBal">Bankdakı borc, ₼</label><input id="gsBal" type="number" inputmode="decimal" step="0.01" min="0" placeholder="0.00"></div>
+      </div>
+      <div class="gsrow">
+        <div class="field"><label class="label" for="gsBalDate">Tarix</label><input id="gsBalDate" type="date"></div>
+        <button class="btn primary" type="submit">Yadda saxla</button>
+      </div>
+    </form>
+    <ul class="gspays" id="gsList"></ul>
+  </section>
+
   <section class="panel" aria-label="Həftələr üzrə ayın xərcləri">
     <div class="top"><h2>Həftələr üzrə xərclər</h2><button class="btn" type="button" data-wkall="1">Hamısını aç</button></div>
     <div class="catsum" id="wkSum"></div>
@@ -692,26 +710,6 @@ details summary{cursor:pointer;font-weight:600}
     </div>
   </section>
   <div class="note" id="status" style="text-align:center">Yüklənir…</div>
-</div>
-<div class="sheet" id="graceSheet" hidden>
-  <form class="sheet-card" id="gsForm">
-    <h2 id="gsTitle">Birkart</h2>
-    <div class="sheet-part" id="gsTPart">
-      <div class="label">Taksit</div>
-      <label class="chk"><input type="checkbox" id="gsTPaid"> <span id="gsTTxt">Ödənilib</span></label>
-    </div>
-    <div class="sheet-part">
-      <div class="label">Kart borcu (taksit + güzəşt)</div>
-      <div class="gsum" id="gsSum"></div>
-      <div class="gsrow">
-        <div class="field"><label class="label" for="gsPay">Karta ödədim, ₼</label><input id="gsPay" type="number" inputmode="decimal" step="0.01" min="0" placeholder="0.00"></div>
-        <div class="field"><label class="label" for="gsBal">Bankdakı borc, ₼</label><input id="gsBal" type="number" inputmode="decimal" step="0.01" min="0" placeholder="0.00"></div>
-      </div>
-      <div class="field"><label class="label" for="gsBalDate">Tarix</label><input id="gsBalDate" type="date"></div>
-      <ul class="gspays" id="gsList"></ul>
-    </div>
-    <div class="btnrow"><button class="btn primary" type="submit">Yadda saxla</button><button class="btn" type="button" id="gsClose">Bağla</button></div>
-  </form>
 </div>
 <div class="sheet" id="editSheet" hidden>
   <form class="sheet-card" id="esForm">
@@ -1204,6 +1202,7 @@ function renderMonth(){
 
   renderIncome(mk);
   renderMonthPay();
+  renderCardPanel(mk);
   renderWeeks(cur.y,cur.m,monthExp);
   renderCatReport("m",monthExp,`${MONTHS[cur.m]} ${cur.y}`);
 
@@ -1276,17 +1275,6 @@ function renderMonthPay(){
   const fd=firstDataKey(), today=now.getDate(), card=plan.card, sym={on:"✓",late:"!",open:"",empty:"+",pre:""};
   let total=0, paidS=0, n=0, done=0; const rows=[];
   plan.fixed.forEach(f=>{
-    if(card&&f.key===card.taksit){
-      const tDue=dueAmount(f,mk), tOn=!!pm[f.key], curMk=TODAY.slice(0,7), known=cardKnown();
-      const cm=cardMonth(mk), bal=cm.end, mv=cm;
-      if(tDue>0){total+=tDue; n++; if(tOn){paidS+=tDue; done++}}
-      const st=tDue&&!tOn?(mk>=fd&&idx<nowIdx?"late":"open"):(tDue||mv.paid>0)?"on":(known||bal>0)?"open":"empty";
-      const tag=[tDue?`T ${fmt0(tDue)}${tOn?" ✓":""}`:"",mv.paid>0?`ödənilib ${fmt0(mv.paid)}`:"",st!=="empty"?"qalıq borc":""].filter(Boolean).join(" · ");
-      rows.push(`<li class="mp ${st}" data-card="${mk}"><span class="mpi">${sym[st]}</span>
-        <span class="grow"><b>${esc(card.name||"Kart")}</b>${tag?`<span class="mpt">${tag}</span>`:""}</span>
-        <span class="num mpv">${st==="empty"?"yaz":fmt(bal)+" ₼"}</span></li>`);
-      return;
-    }
     const due=dueAmount(f,mk), on=!!pm[f.key];
     if(f.debt&&due<=0&&!on) return;                       // loan already closed
     const amt=on&&due<=0?Number(f.amount||0):due;
@@ -1895,7 +1883,7 @@ function yearTable(Y){
     const isCard=card&&f.key===card.taksit, vals=M.map(x=>isCard?cardSpent(f,x.key):paidAmt(f,x.key)), left=f.debt?debtLeft(f):null;
     if(!isCard&&f.debt&&left<=0&&!vals.some(v=>v!=null)) return null;
     const n=Y>=now.getFullYear()?monthsLeft(f):0;
-    return row(isCard?(card.name||"Kart"):(f.bank||f.name),vals,n?{sub:isCard?`taksit ${n} ay`:monthsTxt(n)}:{});
+    return row(isCard?`${card.name||"Kart"} taksit`:(f.bank||f.name),vals,n?{sub:monthsTxt(n)}:{});
   }).filter(Boolean);
   const loans=sumOf("Kreditlər",loanRows,{key:"loan",kids:loanRows});
   const billRows=plan.fixed.filter(f=>!isLoan(f)).map(f=>row(f.name,M.map(x=>paidAmt(f,x.key))));
@@ -2472,7 +2460,6 @@ $("saveSettings").onclick=async()=>{
 $("tabDay").onclick=()=>setView("day");
 $("tabMonth").onclick=()=>setView("month");
 $("mpList").addEventListener("click",ev=>{
-  const cb=ev.target.closest("[data-card]"); if(cb){openGrace(cb.dataset.card); return;}
   const b=ev.target.closest("[data-pay]"); if(!b) return;
   const [key,fk]=b.dataset.pay.split("|"), f=plan.fixed.find(x=>x.key===fk);
   if(f&&f.variable){openBill(key,f); return;}
@@ -2480,17 +2467,15 @@ $("mpList").addEventListener("click",ev=>{
 });
 // one sheet per month for the card: tick the instalment, write/tick the grace debt
 let gsKey=null, gsEditD=null, gsEditP=null;   // the bank balance (its day) or the payment (its id) loaded for editing
-function openGrace(key){
-  if(!plan.card) return; gsKey=key;
-  const c=plan.card, [y,m]=key.split("-").map(Number), curMk=TODAY.slice(0,7);
-  const tf=plan.fixed.find(f=>f.key===c.taksit), tDue=tf?dueAmount(tf,key):0, tOn=!!(tf&&paid[key]&&paid[key][tf.key]);
-  $("gsTitle").textContent=`${c.name||"Kart"} · ${MONTHS[m-1]} ${y}`;
-  $("gsTPart").hidden=!tf||(tDue<=0&&!tOn);
-  $("gsTTxt").textContent=`${tf?fmt(tDue||tf.amount):0} ₼ ödənilib`;
-  $("gsTPaid").checked=tOn;
-  $("gsPay").value=""; $("gsBal").value=""; gsEditD=null; gsEditP=null;
-  $("gsBalDate").value=key===curMk?TODAY:key<curMk?`${key}-${pad(new Date(y,m,0).getDate())}`:`${key}-01`;
-  drawCard(key); $("graceSheet").hidden=false;
+function renderCardPanel(mk){
+  $("cardPanel").hidden=!plan.card; if(!plan.card) return;
+  const [y,m]=mk.split("-").map(Number), curMk=TODAY.slice(0,7);
+  $("gsTitle").textContent=`${plan.card.name||"Kart"} · ${MONTHS[m-1]}`;
+  if(gsKey!==mk){            // another month: empty fields, its own default day
+    gsKey=mk; gsEditD=null; gsEditP=null; $("gsPay").value=""; $("gsBal").value="";
+    $("gsBalDate").value=mk===curMk?TODAY:mk<curMk?`${mk}-${pad(new Date(y,m,0).getDate())}`:`${mk}-01`;
+  }
+  drawCard(mk);
 }
 function drawCard(mk){
   const c=plan.card, cm=cardMonth(mk), lim=Number(c.limit||0), [y,m]=mk.split("-").map(Number);
@@ -2523,13 +2508,9 @@ $("gsList").addEventListener("click",async ev=>{
   if(t==="p"){const p=(c.pays||[]).find(p=>p.id===k); if(p){$("gsPay").value=p.a; $("gsBal").value=""; $("gsBalDate").value=p.d; gsEditP=p.id; gsEditD=null; $("gsPay").focus();}}
   else{const b=(c.bal||[]).find(b=>b.d===k); if(b){$("gsBal").value=b.v; $("gsPay").value=""; $("gsBalDate").value=b.d; gsEditD=b.d; gsEditP=null; $("gsBal").focus();}}
 });
-function closeGrace(){$("graceSheet").hidden=true; gsKey=null; gsEditD=null; gsEditP=null}
 $("gsForm").addEventListener("submit",async ev=>{
   ev.preventDefault(); if(!gsKey||!plan.card) return;
-  const key=gsKey, c=plan.card, tf=plan.fixed.find(f=>f.key===c.taksit), d=$("gsBalDate").value||TODAY;
-  let paidChanged=false;
-  if(tf&&!$("gsTPart").hidden){const want=$("gsTPaid").checked, was=!!(paid[key]&&paid[key][tf.key]);
-    if(want!==was){paid[key]={...(paid[key]||{}),[tf.key]:want}; paidChanged=true;}}
+  const c=plan.card, d=$("gsBalDate").value||TODAY;
   // money put on the card
   const pv=$("gsPay").value.trim();
   if(pv!==""){const a=rnd2(parseFloat(pv)); if(!(a>0)){toast("Ödənişin məbləğini yazın"); return;}
@@ -2538,10 +2519,10 @@ $("gsForm").addEventListener("submit",async ev=>{
   const bv=$("gsBal").value.trim();
   if(bv!==""){const a=rnd2(parseFloat(bv)); if(!(a>=0)){toast("Borcun məbləğini yazın"); return;}
     c.bal=[...(c.bal||[]).filter(x=>x.d!==d&&x.d!==gsEditD),{d,v:a}].sort((p,q)=>p.d.localeCompare(q.d));}
-  closeGrace(); render();
-  try{ if(paidChanged) await savePaid(key); await savePlan(); toast("Yadda saxlanıldı") }catch(x){toast("Yadda saxlanmadı")}
+  if(pv===""&&bv===""){toast("Məbləği yazın"); return;}
+  $("gsPay").value=""; $("gsBal").value=""; gsEditD=null; gsEditP=null; render();
+  try{ await savePlan(); toast("Yadda saxlanıldı") }catch(x){toast("Yadda saxlanmadı")}
 });
-$("gsClose").onclick=closeGrace;
 // bills that change every month (gas, water, electricity…): write this month's amount, tick when paid
 let bsKey=null,bsF=null;
 function openBill(mk,f){
@@ -2562,7 +2543,6 @@ $("bsForm").addEventListener("submit",async ev=>{
 });
 $("bsClose").onclick=closeBill;
 $("billSheet").addEventListener("click",ev=>{if(ev.target.id==="billSheet") closeBill()});
-$("graceSheet").addEventListener("click",ev=>{if(ev.target.id==="graceSheet") closeGrace()});
 $("tabYear").onclick=()=>{yCur=cur.y;setView("year")};
 $("tabCar").onclick=()=>setView("car");
 $("yprev").onclick=()=>{yCur--;renderYear()};
