@@ -78,6 +78,7 @@ ul{list-style:none;margin:0;padding:0}
 .done .grow{color:var(--muted);text-decoration:line-through}
 .x{background:none;border:0;color:var(--muted);cursor:pointer;font-size:1.1rem;padding:2px 6px;border-radius:6px}
 .x:hover{color:var(--bad)}
+.x.armed{color:var(--surface);background:var(--bad);font-size:.8rem;font-weight:700;padding:4px 10px}
 .empty{color:var(--muted);font-size:.9rem;padding:8px 0}
 .note{font-size:.82rem;color:var(--muted)}
 .setgrid{display:grid;grid-template-columns:1fr 110px;gap:8px 10px;align-items:center}
@@ -2319,6 +2320,14 @@ function fillSettings(){
   $("settings").innerHTML=h;
 }
 
+// a × deletes on the second tap: the first turns it into "Sil?" for a few seconds
+function armX(b){
+  if(b.dataset.armed) return true;
+  document.querySelectorAll(".x.armed").forEach(o=>{o.classList.remove("armed"); o.textContent="×"; delete o.dataset.armed;});
+  b.dataset.armed="1"; b.classList.add("armed"); b.textContent="Sil?";
+  clearTimeout(armX.t); armX.t=setTimeout(()=>{if(b.isConnected){b.classList.remove("armed"); b.textContent="×"; delete b.dataset.armed;}},3500);
+  return false;
+}
 function toast(t){const el=$("toast");el.textContent=t;el.hidden=false;clearTimeout(toast.t);toast.t=setTimeout(()=>el.hidden=true,1800)}
 
 /* ---------- events ---------- */
@@ -2334,6 +2343,7 @@ $("addForm").addEventListener("submit",async ev=>{
 });
 document.addEventListener("click",async ev=>{
   const b=ev.target.closest&&ev.target.closest("[data-del]"); if(!b) return;
+  if(!armX(b)) return;
   try{await delExpense(b.dataset.del); toast("Silindi")}catch(x){toast("Silinmədi: "+(x.code||"xəta"))}
 });
 // edit a written expense: category, note, amount or date
@@ -2484,7 +2494,7 @@ function drawCard(mk){
 }
 $("gsList").addEventListener("click",async ev=>{
   const c=plan.card, x=ev.target.closest("[data-rm]");
-  if(x){const [t,k]=x.dataset.rm.split("|");
+  if(x){if(!armX(x)) return; const [t,k]=x.dataset.rm.split("|");
     if(t==="p") c.pays=(c.pays||[]).filter(p=>p.id!==k); else c.bal=(c.bal||[]).filter(b=>b.d!==k);
     drawCard(gsKey); render(); try{await savePlan(); toast("Silindi")}catch(e){toast("Yadda saxlanmadı")} return;}
   const li=ev.target.closest("[data-it]"); if(!li) return;
