@@ -263,13 +263,17 @@ details summary{cursor:pointer;font-weight:600}
 .incview .incsum{font-size:1.25rem;font-weight:700;color:var(--ok);white-space:nowrap}
 .incview .x{font-size:1.05rem;padding:6px 8px}
 .incview:hover .x{color:var(--accent)}
-.incleft{display:flex;justify-content:space-between;align-items:flex-end;gap:12px;margin-top:10px;padding-top:10px;border-top:1px solid var(--line)}
-.incleft>span{display:flex;flex-direction:column;gap:2px;align-items:flex-start;min-width:0}
-.incleft>span:last-child{align-items:flex-end}
-.incleft.three>span:nth-child(2){align-items:center}
-.incleft small{font-size:.8rem;color:var(--muted)}
-.incleft b{font-family:var(--f-num);color:var(--fg);font-size:.98rem;white-space:nowrap}
-.incleft .rest b{font-size:1.05rem}
+/* the month's account under the income: income, this month's spending (payments + daily), its own result,
+   what came over from the month before, and the running total */
+.ledger{display:flex;flex-direction:column;margin-top:10px;padding-top:4px;border-top:1px solid var(--line)}
+.lgr{display:flex;justify-content:space-between;align-items:baseline;gap:12px;padding:5px 0}
+.lgr b{font-family:var(--f-num);font-variant-numeric:tabular-nums;white-space:nowrap;font-weight:600}
+.lgr.kid{padding:1px 0 1px 14px;font-size:.84rem;color:var(--muted)}
+.lgr.kid b{font-weight:400}
+.lgr.res{border-top:1px solid var(--line);margin-top:6px;padding-top:8px}
+.lgr.total{border-top:2px solid var(--fg);margin-top:4px;padding-top:8px}
+.lgr.total span{font-weight:700}
+.lgr.total b{font-size:1.2rem;font-weight:700}
 .incrow{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto;gap:8px;align-items:end}
 .incrow label{display:flex;flex-direction:column;gap:3px;min-width:0}
 .incrow input{font-family:var(--f-num);font-size:1rem;text-align:right}
@@ -548,10 +552,14 @@ details summary{cursor:pointer;font-weight:600}
         <button class="btn primary" type="submit">Yaz</button>
       </div>
     </form>
-    <div class="incleft" id="incLeft" hidden>
-      <span id="incCarry"><small>Keçən aydan</small><b id="incCarryV"></b></span>
-      <span><small>Xərc</small><b id="incSpent"></b></span>
-      <span class="rest"><small>Qalıq</small><b id="incRest"></b></span>
+    <div class="ledger" id="incLeft" hidden>
+      <div class="lgr"><span>Gəlir</span><b id="lgInc"></b></div>
+      <div class="lgr"><span id="lgSpentLbl">Bu ayın xərci</span><b id="lgSpent"></b></div>
+      <div class="lgr kid"><span>ödənişlər (kredit, kart, kommunal)</span><b id="lgPay"></b></div>
+      <div class="lgr kid"><span>gündəlik xərclər</span><b id="lgDaily"></b></div>
+      <div class="lgr res" id="lgOwnRow"><span id="lgOwnLbl">Bu ayın öz qalığı</span><b id="lgOwn"></b></div>
+      <div class="lgr" id="lgCarryRow"><span id="lgCarryLbl">Keçən aydan</span><b id="lgCarry"></b></div>
+      <div class="lgr total"><span id="lgTotalLbl">Cəmi qalıq</span><b id="lgTotal"></b></div>
     </div>
   </section>
 
@@ -1204,14 +1212,25 @@ function renderIncome(mk){
   sub.textContent=editing?"düzəliş":thisM?"maaş gələndə yazın":"yazılmayıb";
   $("incAmount").placeholder=fmt0(plan.income);
   // what is left of the month's income after what was spent (the same numbers as the year table)
-  const T=yearTable(y), i=m-1, spent=T.all.vals[i], net=T.net.vals[i], cin=T.carry.vals[i], est=T.inc.est&&T.inc.est[i];
-  const sg=(v,plus)=>(v<0?"−":plus&&v>0?"+":"")+fmt0(Math.abs(v))+" ₼", col=v=>v<0?"var(--bad)":"var(--ok)";
+  // the month's account, the same numbers as the year table
+  const T=yearTable(y), i=m-1, net=T.net.vals[i], cin=T.carry.vals[i], est=T.inc.est&&T.inc.est[i];
   $("incLeft").hidden=net==null;
   if(net!=null){
-    $("incCarry").hidden=cin==null; $("incLeft").classList.toggle("three",cin!=null);
-    if(cin!=null){$("incCarryV").textContent=sg(cin,true); $("incCarryV").style.color=col(cin);}
-    $("incSpent").textContent=fmt0(spent||0)+" ₼";
-    $("incRest").textContent=(est?"≈":"")+sg(net); $("incRest").style.color=col(net);}
+    const v=r=>Number(r.vals[i]||0), inc=v(T.inc), pay=rnd2(v(T.loans)+v(T.bills)), daily=v(T.daily), spent=v(T.all), own=rnd2(inc-spent);
+    const sg=x=>(x<0?"−":x>0?"+":"")+fmt0(Math.abs(x))+" ₼", put=(id,t,c)=>{$(id).textContent=t; $(id).style.color=c||"";};
+    const col=x=>x<0?"var(--bad)":"var(--ok)";
+    put("lgInc",(est?"≈":"")+fmt0(inc)+" ₼");
+    $("lgSpentLbl").textContent=`${MGEN[m-1]} xərci`; put("lgSpent",fmt0(spent)+" ₼");
+    put("lgPay",fmt0(pay)+" ₼"); put("lgDaily",fmt0(daily)+" ₼");
+    // the month before that counted (the carry comes from it)
+    let j=i-1; while(j>=0&&T.net.vals[j]==null) j--; const from=j>=0?j:11;
+    const two=cin!=null;
+    $("lgOwnRow").hidden=!two; $("lgCarryRow").hidden=!two;
+    if(two){$("lgOwnLbl").textContent=`${MGEN[m-1]} öz qalığı`; put("lgOwn",(est?"≈":"")+sg(own),col(own));
+      $("lgCarryLbl").textContent=`${MABL[from]} keçən`; put("lgCarry",sg(cin),col(cin));}
+    $("lgTotalLbl").textContent=two?"Cəmi qalıq":`${MGEN[m-1]} qalığı`;
+    put("lgTotal",(est?"≈":"")+sg(net),col(net));
+  }
   const inp=$("incAmount"), ex=$("incExtra");
   if((document.activeElement!==inp&&document.activeElement!==ex)||inp.dataset.mk!==mk) fillIncome(mk);
 }
@@ -1362,6 +1381,8 @@ document.addEventListener("click",ev=>{
 
 /* ---------- year view ---------- */
 let view="day", yCur=now.getFullYear();
+const MGEN=["Yanvarın","Fevralın","Martın","Aprelin","Mayın","İyunun","İyulun","Avqustun","Sentyabrın","Oktyabrın","Noyabrın","Dekabrın"];
+const MABL=["Yanvardan","Fevraldan","Martdan","Apreldən","Maydan","İyundan","İyuldan","Avqustdan","Sentyabrdan","Oktyabrdan","Noyabrdan","Dekabrdan"];
 const SHORT=["Yan","Fev","Mar","Apr","May","İyn","İyl","Avq","Sen","Okt","Noy","Dek"];
 // fixed payments actually ticked as paid in a month (utilities use the amount written for that month)
 function paidFixedFor(mk){
@@ -1877,7 +1898,7 @@ function yearTable(Y){
   const dv=M.map(x=>x.active?rnd2(debtFs.reduce((t,f)=>t+debtLeft(f,x.key),0)+(card?cardDebtAt(`${x.key}-31`):0)):null);
   const last=[...dv].reverse().find(v=>v!=null);
   const debt=row("Borc qalığı",dv,{cls:"info",sub:"ayın sonunda",total:last==null?null:last});
-  return {M,rows:[inc,carry,loans,bills,daily,all,net,debt],inc,carry,all,net};
+  return {M,rows:[inc,carry,loans,bills,daily,all,net,debt],inc,carry,loans,bills,daily,all,net};
 }
 function renderYearTable(){
   const T=yearTable(yCur);
