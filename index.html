@@ -83,7 +83,8 @@ ul{list-style:none;margin:0;padding:0}
 .note{font-size:.82rem;color:var(--muted)}
 .setgrid{display:grid;grid-template-columns:1fr 110px;gap:8px 10px;align-items:center}
 details summary{cursor:pointer;font-weight:600}
-.toast{position:fixed;left:50%;bottom:calc(20px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);background:var(--fg);color:var(--bg);padding:8px 14px;border-radius:8px;font-size:.9rem}
+.toast{position:fixed;left:50%;bottom:calc(20px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);background:var(--fg);color:var(--bg);padding:8px 14px;border-radius:8px;font-size:.9rem;display:flex;align-items:center;gap:14px;z-index:60;max-width:calc(100vw - 32px)}
+.tundo{background:none;border:1px solid currentColor;color:inherit;font:inherit;font-weight:700;border-radius:6px;padding:4px 10px;cursor:pointer;white-space:nowrap}
 .view{display:flex;flex-direction:column;gap:20px}
 .notefield{position:relative}
 .noteinput{position:relative}
@@ -1751,7 +1752,9 @@ $("csDelete").onclick=async()=>{
   if(!b.dataset.armed){b.dataset.armed="1"; b.textContent="Silinsin? Bəli"; return;}
   const r=car.find(x=>x.id===csId); closeCar(); if(!r) return;
   car=car.filter(x=>x.id!==r.id); renderCar();
-  try{ if(r.expId&&expenses.some(e=>e.id===r.expId)) await delExpense(r.expId); await saveCar(); toast("Silindi"); }catch(x){toast("Silinmədi")}
+  const ex=r.expId?expenses.find(e=>e.id===r.expId):null;
+  try{ if(ex) await delExpense(ex.id); await saveCar();
+    toastUndo("Qeyd silindi",async()=>{car=[...car.filter(x=>x.id!==r.id),r]; renderCar(); if(ex) await restoreExpense({...ex}); await saveCar();}); }catch(x){toast("Silinmədi")}
 };
 // import the old Excel log: the sheet whose header has "Tarix" and "Yürüş" (Golf mk 4)
 function toISO(v){
@@ -2328,6 +2331,17 @@ function armX(b){
   clearTimeout(armX.t); armX.t=setTimeout(()=>{if(b.isConnected){b.classList.remove("armed"); b.textContent="×"; delete b.dataset.armed;}},3500);
   return false;
 }
+// after a delete: the notice carries "Geri al" for a few seconds, which puts it back
+function toastUndo(t,undo){
+  const el=$("toast"), s=document.createElement("span"), b=document.createElement("button");
+  s.textContent=t; b.type="button"; b.className="tundo"; b.textContent="Geri al";
+  b.onclick=async()=>{clearTimeout(toast.t); el.hidden=true; try{await undo(); toast("Geri qaytarıldı")}catch(x){toast("Qaytarılmadı")}};
+  el.replaceChildren(s,b); el.hidden=false; clearTimeout(toast.t); toast.t=setTimeout(()=>el.hidden=true,8000);
+}
+async function restoreExpense(e){
+  if(store==="db"){const {id,...d}=e; await db.collection("expenses").doc(id).set(d)}
+  else{expenses.push(e); lsSet("expenses",expenses); render()}
+}
 function toast(t){const el=$("toast");el.textContent=t;el.hidden=false;clearTimeout(toast.t);toast.t=setTimeout(()=>el.hidden=true,1800)}
 
 /* ---------- events ---------- */
@@ -2344,7 +2358,8 @@ $("addForm").addEventListener("submit",async ev=>{
 document.addEventListener("click",async ev=>{
   const b=ev.target.closest&&ev.target.closest("[data-del]"); if(!b) return;
   if(!armX(b)) return;
-  try{await delExpense(b.dataset.del); toast("Silindi")}catch(x){toast("Silinmədi: "+(x.code||"xəta"))}
+  const e=expenses.find(x=>x.id===b.dataset.del);
+  try{await delExpense(b.dataset.del); e?toastUndo("Xərc silindi",()=>restoreExpense({...e})):toast("Silindi")}catch(x){toast("Silinmədi: "+(x.code||"xəta"))}
 });
 // edit a written expense: category, note, amount or date
 let esId=null;
@@ -2373,8 +2388,8 @@ $("esForm").addEventListener("submit",async ev=>{
 $("esDelete").onclick=async()=>{
   const b=$("esDelete"); if(!esId) return;
   if(!b.dataset.armed){b.dataset.armed="1"; b.textContent="Silinsin? Bəli"; return;}
-  const id=esId; closeEdit();
-  try{await delExpense(id); toast("Silindi")}catch(x){toast("Silinmədi: "+(x.code||"xəta"))}
+  const id=esId, e=expenses.find(x=>x.id===id); closeEdit();
+  try{await delExpense(id); e?toastUndo("Xərc silindi",()=>restoreExpense({...e})):toast("Silindi")}catch(x){toast("Silinmədi: "+(x.code||"xəta"))}
 };
 $("esClose").onclick=closeEdit;
 $("editSheet").addEventListener("click",ev=>{if(ev.target.id==="editSheet") closeEdit()});
@@ -2495,8 +2510,14 @@ function drawCard(mk){
 $("gsList").addEventListener("click",async ev=>{
   const c=plan.card, x=ev.target.closest("[data-rm]");
   if(x){if(!armX(x)) return; const [t,k]=x.dataset.rm.split("|");
+    const gone=t==="p"?(c.pays||[]).find(p=>p.id===k):(c.bal||[]).find(b=>b.d===k);
     if(t==="p") c.pays=(c.pays||[]).filter(p=>p.id!==k); else c.bal=(c.bal||[]).filter(b=>b.d!==k);
-    drawCard(gsKey); render(); try{await savePlan(); toast("Silindi")}catch(e){toast("Yadda saxlanmadı")} return;}
+    drawCard(gsKey); render();
+    try{await savePlan(); toastUndo(t==="p"?"Ödəniş silindi":"Borc silindi",async()=>{
+      if(!gone) return;
+      if(t==="p") c.pays=[...(c.pays||[]).filter(p=>p.id!==gone.id),gone];
+      else c.bal=[...(c.bal||[]).filter(b=>b.d!==gone.d),gone].sort((p,q)=>p.d.localeCompare(q.d));
+      if(gsKey) drawCard(gsKey); render(); await savePlan();});}catch(e){toast("Yadda saxlanmadı")} return;}
   const li=ev.target.closest("[data-it]"); if(!li) return;
   const [t,k]=li.dataset.it.split("|");
   if(t==="p"){const p=(c.pays||[]).find(p=>p.id===k); if(p){$("gsPay").value=p.a; $("gsBal").value=""; $("gsBalDate").value=p.d; gsEditP=p.id; gsEditD=null; $("gsPay").focus();}}
