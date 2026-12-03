@@ -584,7 +584,7 @@ details summary{cursor:pointer;font-weight:600}
   </section>
 
   <section class="panel" aria-label="Kart" id="cardPanel">
-    <div class="top"><h2 id="gsTitle">Birkart</h2><span class="sub">taksit + güzəşt borcu</span></div>
+    <div class="top"><h2 id="gsTitle">Birkart</h2><button class="btn" type="button" id="tkAdd">+ Taksitlə alış</button></div>
     <div class="gsum" id="gsSum"></div>
     <form class="cardform" id="gsForm">
       <div class="gsrow">
@@ -728,6 +728,22 @@ details summary{cursor:pointer;font-weight:600}
     </div>
     <label class="chk cardchk"><input type="checkbox" id="esCard"> Kartla ödənib</label>
     <div class="btnrow"><button class="btn primary" type="submit">Yadda saxla</button><button class="btn danger" type="button" id="esDelete">Sil</button><button class="btn" type="button" id="esClose">Bağla</button></div>
+  </form>
+</div>
+<div class="sheet" id="tkSheet" hidden>
+  <form class="sheet-card" id="tkForm">
+    <h2>Taksitlə alış</h2>
+    <div class="field"><label class="label" for="tkName">Nə alınıb</label><input id="tkName" type="text" autocomplete="off" placeholder="Qaz peçi" required></div>
+    <div class="gsrow">
+      <div class="field"><label class="label" for="tkTotal">Qiyməti, ₼</label><input id="tkTotal" type="number" inputmode="decimal" step="0.01" min="0.01" required></div>
+      <div class="field"><label class="label" for="tkMonths">Neçə aya</label><input id="tkMonths" type="number" inputmode="numeric" step="1" min="1" max="60" value="6" required></div>
+    </div>
+    <div class="gsrow">
+      <div class="field"><label class="label" for="tkBought">Alış tarixi</label><input id="tkBought" type="date" required></div>
+      <div class="field"><label class="label" for="tkFirst">İlk ödəniş ayı</label><input id="tkFirst" type="month" required></div>
+    </div>
+    <div class="sub" id="tkHint"></div>
+    <div class="btnrow"><button class="btn primary" type="submit">Əlavə et</button><button class="btn" type="button" id="tkClose">Bağla</button></div>
   </form>
 </div>
 <div class="sheet" id="billSheet" hidden>
@@ -910,9 +926,11 @@ function migrateV4(){
 // one-time: the "unexpected costs" fund is folded into "Əlavə xərclər" (limit added, old fund expenses moved over)
 // one-time: the monthly mortgage payment (İKZF: 484.70 + 22.11 + 8.82) joins the fixed payments,
 // and the list is ordered: mortgage, bank loans, card, utilities, then everything else
+// a taksit on the card: the card's own taksit, or something bought later in instalments (f.onCard)
+const isCardTk=f=>!!plan.card&&(f.key===plan.card.taksit||!!f.onCard);
 function fixedRank(f){
   if(f.key==="ipoteka") return 0;
-  if(plan.card&&f.key===plan.card.taksit) return 2;
+  if(isCardTk(f)) return 2;
   if(f.bank||f.debt) return 1;
   if(f.group==="kommunal") return 3;
   return 4;
@@ -986,6 +1004,15 @@ function migrateV17(){
   }
   plan.v17=true; lsSet("plan",plan);
 }
+function migrateV18(){
+  if(plan.v18) return;
+  if(plan.card&&!plan.fixed.some(f=>/qaz pe/i.test(f.name||""))){
+    const f={key:"tkqazpeci",name:`${plan.card.name||"Birkart"} taksit · Qaz peçi`,amount:36.02,day:null,rate:0,
+      onCard:true,bought:"2026-12-03",firstPay:"2027-01",debt:{total:216.1,from:"2027-01",left:216.1}};
+    let at=-1; plan.fixed.forEach((x,i)=>{if(isCardTk(x)) at=i;}); plan.fixed.splice(at>=0?at+1:plan.fixed.length,0,f);
+  }
+  plan.v18=true; lsSet("plan",plan);
+}
 function moveHousehold(){
   let moved=0; expenses.forEach(e=>{if(e.cat!=="evesya"&&/manatliq|1001|xirdavat/.test(norm(e.note||""))){e.cat="evesya"; moved++;}});
   if(moved) lsSet("expenses",expenses);
@@ -1038,7 +1065,7 @@ function migrateBanks(){
 }
 async function boot(){
   plan=lsGet("plan",plan); expenses=lsGet("expenses",[]); paid=lsGet("paid",{}); car=lsGet("car",[]);
-  migratePlan(); migrateBanks(); migrateV3(); migrateV4(); migrateV5(); migrateV6(); migrateV7(); migrateV8(); migrateV9(); migrateV10(); migrateV11(); migrateV12(); migrateV13(); migrateV14(); migrateV15(); migrateV16(); migrateV17();
+  migratePlan(); migrateBanks(); migrateV3(); migrateV4(); migrateV5(); migrateV6(); migrateV7(); migrateV8(); migrateV9(); migrateV10(); migrateV11(); migrateV12(); migrateV13(); migrateV14(); migrateV15(); migrateV16(); migrateV17(); migrateV18();
   $("status").textContent="Məlumatlar bu telefonda saxlanılır.";
   try{ if(navigator.storage&&navigator.storage.persist) navigator.storage.persist() }catch(e){}
   let seen=null; try{seen=localStorage.getItem("welcomeDone")}catch(e){}
@@ -1081,7 +1108,7 @@ function varAmount(f,mk){
   const prev=Object.keys(paid).filter(x=>x<mk&&paid[x]&&paid[x][k]!=null).sort().pop();
   return prev?Number(paid[prev][k])||0:Number(f.amount||0);
 }
-function dueAmount(f,mk){const a=f.variable?varAmount(f,mk):Number(f.amount||0); if(!f.debt) return rnd2(a);
+function dueAmount(f,mk){if(f.firstPay&&mk<f.firstPay) return 0; const a=f.variable?varAmount(f,mk):Number(f.amount||0); if(!f.debt) return rnd2(a);
   const l=Math.max(0,debtLeftBefore(f,mk)), p=debtPay(f); if(l<=0) return 0; return rnd2(l>=p?a:l+Math.max(0,a-p));}
 // salary written for month mk (paid[mk].income); until it is written, the usual income from settings counts
 const incomeSet=mk=>!!(paid[mk]&&paid[mk].income!=null);
@@ -1433,6 +1460,7 @@ function renderYear(){
   // debts one under another, in the payments-list order; the card's instalment and grace debt are one number
   const debts=[];
   plan.fixed.forEach(f=>{
+    if(f.onCard) return;                                   // inside the card's debt
     if(plan.card&&f.key===plan.card.taksit){const d=cardDebtAt(); if(d>0) debts.push({name:plan.card.name||"Kart",left:d,now:d,mo:monthsLeft(f)?`taksit ${monthsLeft(f)} ay`:""}); return;}
     if(f.debt){const l=debtLeft(f); if(l>0) debts.push({name:f.bank||f.name,left:l,now:payoffOf(f),mo:monthsTxt(monthsLeft(f))}); return;}
     if(f.key==="ipoteka") debts.push({name:f.name,left:null,now:null});
@@ -1440,7 +1468,7 @@ function renderYear(){
   if(plan.card&&!plan.fixed.some(f=>f.key===plan.card.taksit)){const g=cardDebtAt(); if(g>0) debts.push({name:plan.card.name||"Kart",left:g,now:g});}
   const debtSum=rnd2(debts.reduce((t,d)=>t+(d.left||0),0));
   $("yDebt").textContent=fmt0(debtSum)+" ₼"; $("yDebt").style.color="var(--warn)";
-  const nowSum=rnd2(plan.fixed.filter(f=>f.debt&&!(plan.card&&f.key===plan.card.taksit)).reduce((t,f)=>t+payoffOf(f),0)+(plan.card?cardDebtAt():0));
+  const nowSum=rnd2(plan.fixed.filter(f=>f.debt&&!isCardTk(f)).reduce((t,f)=>t+payoffOf(f),0)+(plan.card?cardDebtAt():0));
   $("yDebtNow").textContent=nowSum>0&&nowSum<debtSum-0.5?`indi bağlamaq: ${fmt0(nowSum)} ₼`:"";
   // each debt: the principal left today, the interest still to come, and what will be paid in all
   const n0=v=>fmt0(v), known=debts.filter(d=>d.left!==null);
@@ -1918,7 +1946,7 @@ function yearTable(Y){
   const carry=row("Keçən aydan",cv,{cls:"carry",color:true,total:null});
   const lastNet=[...nv].reverse().find(v=>v!=null);
   const net=row("Qalıq",nv,{cls:"net",color:true,total:lastNet==null?null:lastNet});
-  const debtFs=plan.fixed.filter(f=>f.debt&&!(card&&f.key===card.taksit));
+  const debtFs=plan.fixed.filter(f=>f.debt&&!isCardTk(f));
   const dv=M.map(x=>x.active?rnd2(debtFs.reduce((t,f)=>t+debtLeft(f,x.key),0)+(card?cardDebtAt(`${x.key}-31`):0)):null);
   const last=[...dv].reverse().find(v=>v!=null);
   const debt=row("Borc qalığı",dv,{cls:"info",sub:"ayın sonunda",total:last==null?null:last});
@@ -1972,13 +2000,15 @@ const payDay=()=>Math.min(31,Math.max(1,Number(plan.salaryDay)||28));
 const payMonthOf=d=>{const [y,m,dd]=d.split("-").map(Number); return dd>=payDay()?(m===12?`${y+1}-01`:`${y}-${pad(m+1)}`):d.slice(0,7);};
 const cardBuys=(from,to)=>rnd2(sumAmt(expenses.filter(e=>e.card&&e.date>from&&e.date<=to)));
 // the taksit ✓ of a month is taken as paid to the card on the 28th
-const taksitPaid=(from,to)=>{const c=plan.card, tf=c&&plan.fixed.find(f=>f.key===c.taksit); if(!tf) return 0;
-  return rnd2(Object.keys(paid).filter(k=>paid[k]&&paid[k][tf.key]&&`${k}-28`>from&&`${k}-28`<=to).reduce((t,k)=>{const d=dueAmount(tf,k); return t+(d>0?d:Number(tf.amount||0));},0));};
+const taksitPaid=(from,to)=>rnd2(plan.fixed.filter(isCardTk).reduce((s,tf)=>s+Object.keys(paid)
+  .filter(k=>paid[k]&&paid[k][tf.key]&&`${k}-28`>from&&`${k}-28`<=to).reduce((t,k)=>{const d=dueAmount(tf,k); return t+(d>0?d:Number(tf.amount||0));},0),0));
+// bought in instalments on the card between two days: the whole price goes onto the card debt that day
+const taksitBuys=(from,to)=>rnd2(plan.fixed.filter(f=>f.onCard&&f.bought&&f.debt&&f.bought>from&&f.bought<=to).reduce((t,f)=>t+Number(f.debt.total||f.debt.left||0),0));
 // the card debt at the end of day `upto` (or now): the last bank balance, plus card purchases after it,
 // less money put on the card and taksit paid after it; before the first bank balance, the old way
 function cardDebtAt(upto){
   const to=upto||"9999-12-31", s=cardBal().filter(x=>x.d<=to).pop();
-  if(s) return rnd2(Number(s.v||0)+cardBuys(s.d,to)-sumPays(p=>p.d>s.d&&p.d<=to)-taksitPaid(s.d,to));
+  if(s) return rnd2(Number(s.v||0)+cardBuys(s.d,to)+taksitBuys(s.d,to)-sumPays(p=>p.d>s.d&&p.d<=to)-taksitPaid(s.d,to));
   const tf=plan.card&&plan.fixed.find(f=>f.key===plan.card.taksit), t=tf&&tf.debt?debtLeft(tf,upto?upto.slice(0,7):undefined):0;
   return rnd2(t+cardOpenGrace(upto));
 }
@@ -1989,8 +2019,9 @@ function cardMonth(mk){
   const b=cardBal(), had=b.some(x=>x.d<`${mk}-01`), known=b.some(x=>x.d.slice(0,7)===mk);
   const start=cardDebtAt(`${mk}-00`), end=cardDebtAt(`${mk}-31`), paidM=sumPays(p=>p.d.slice(0,7)===mk);
   const tk=taksitPaid(`${mk}-00`,`${mk}-31`), marked=cardBuys(`${mk}-00`,`${mk}-31`);
-  const used=had?Math.max(0,rnd2(end-start+paidM+tk)):marked>0?marked:null;
-  return {start:had?start:null, end, paid:paidM, taksit:tk, used, marked:marked>0, known};
+  const tb=taksitBuys(`${mk}-00`,`${mk}-31`);
+  const used=had?Math.max(0,rnd2(end-start+paidM+tk-tb)):marked>0?marked:null;
+  return {start:had?start:null, end, paid:paidM, taksit:tk, tkBuy:tb, used, marked:marked>0, known};
 }
 const cardKnown=()=>cardBal().length>0||cardPays().length>0||Object.values((plan.card&&plan.card.months)||{}).some(g=>Number(g.amount)>0);
 function cardFree(){const c=plan.card; return c?rnd2(Number(c.limit||0)-cardDebtAt()):0;}
@@ -2129,7 +2160,7 @@ function applyBackup(d,from){
     toast(from==="gh"?"GitHub-dakı fayl tanınmadı":"Bu fayl tanınmadı. Ailə Büdcəsindən saxlanmış .json faylını seçin"); return false;}
   if(expenses.length&&!confirm(`Telefondakı ${expenses.length} xərc ${from==="gh"?"GitHub-dakı":"fayldakı"} ${d.expenses.length} xərclə əvəz olunacaq. Davam edilsin?`)) return false;
   const old16=!d.plan.v16;
-  plan=d.plan; paid=d.paid||{}; migratePlan(); migrateBanks(); migrateV3(); migrateV4(); migrateV5(); migrateV6(); migrateV7(); migrateV8(); migrateV9(); migrateV10(); migrateV11(); migrateV12(); migrateV13(); migrateV14(); migrateV15(); migrateV16(); migrateV17();
+  plan=d.plan; paid=d.paid||{}; migratePlan(); migrateBanks(); migrateV3(); migrateV4(); migrateV5(); migrateV6(); migrateV7(); migrateV8(); migrateV9(); migrateV10(); migrateV11(); migrateV12(); migrateV13(); migrateV14(); migrateV15(); migrateV16(); migrateV17(); migrateV18();
   expenses=d.expenses.filter(e=>e&&e.date&&e.month&&Number(e.amount)>0).map((e,i)=>({...e,id:String(e.id||("r"+Date.now()+i)),amount:Number(e.amount),cat:e.cat==="benzin"&&!plan.cats.some(c=>c.key==="benzin")?"avto":e.cat==="fond"&&!plan.cats.some(c=>c.key==="fond")?"diger":e.cat}));
   if(old16) moveHousehold();             // a backup from before the household goods category
   if(Array.isArray(d.car)){car=d.car; lsSet("car",car);}
@@ -2498,6 +2529,26 @@ $("mpList").addEventListener("click",ev=>{
 });
 // one sheet per month for the card: tick the instalment, write/tick the grace debt
 let gsKey=null, gsEditD=null, gsEditP=null;   // the bank balance (its day) or the payment (its id) loaded for editing
+/* buying on the card in instalments: a new monthly payment "Birkart taksit · …" from its first month; it ends by
+   itself after the last one. The price goes onto the card debt on the day bought; each ✓ takes its part off. */
+const nextMk=mk=>{const [y,m]=mk.split("-").map(Number); return m===12?`${y+1}-01`:`${y}-${pad(m+1)}`;};
+function tkHint(){const t=parseFloat($("tkTotal").value), n=parseInt($("tkMonths").value,10);
+  $("tkHint").textContent=t>0&&n>0?`Ayda ${fmt(Math.ceil(t/n*100)/100)} ₼ · ${n} ay`:"";}
+$("tkAdd").onclick=()=>{["tkName","tkTotal"].forEach(id=>$(id).value=""); $("tkMonths").value=6;
+  $("tkBought").value=TODAY; $("tkFirst").value=nextMk(TODAY.slice(0,7)); tkHint(); $("tkSheet").hidden=false; $("tkName").focus();};
+["tkTotal","tkMonths"].forEach(id=>$(id).addEventListener("input",tkHint));
+$("tkClose").onclick=()=>{$("tkSheet").hidden=true};
+$("tkForm").addEventListener("submit",async ev=>{
+  ev.preventDefault();
+  const name=$("tkName").value.trim(), total=rnd2(parseFloat($("tkTotal").value)), n=parseInt($("tkMonths").value,10), first=$("tkFirst").value, bought=$("tkBought").value||TODAY;
+  if(!name||!(total>0)||!(n>0)||!/^\d{4}-\d{2}$/.test(first)){toast("Hamısını yazın"); return;}
+  const f={key:"tk"+Date.now().toString(36),name:`${plan.card.name||"Kart"} taksit · ${name}`,amount:Math.ceil(total/n*100)/100,day:null,rate:0,
+    onCard:true,bought,firstPay:first,debt:{total,from:first,left:total}};
+  // after the other card taksits
+  let at=-1; plan.fixed.forEach((x,i)=>{if(isCardTk(x)) at=i;}); plan.fixed.splice(at>=0?at+1:plan.fixed.length,0,f);
+  $("tkSheet").hidden=true; render();
+  try{await savePlan(); toastUndo("Taksit əlavə olundu",async()=>{plan.fixed=plan.fixed.filter(x=>x.key!==f.key); render(); await savePlan();});}catch(x){toast("Yadda saxlanmadı")}
+});
 function renderCardPanel(mk){
   $("cardPanel").hidden=!plan.card; if(!plan.card) return;
   const [y,m]=mk.split("-").map(Number), curMk=TODAY.slice(0,7);
@@ -2513,6 +2564,7 @@ function drawCard(mk){
   const R=(t,v,cls="")=>`<div class="${cls}"><span>${t}</span><b>${v}</b></div>`;
   $("gsSum").innerHTML=R("Ayın əvvəlində borc",cm.start==null?"—":fmt(cm.start)+" ₼")+
     R("Bu ay kartla alınıb",cm.used==null?"—":"+"+fmt(cm.used)+" ₼")+
+    (cm.tkBuy?R("Taksitlə alınıb","+"+fmt(cm.tkBuy)+" ₼"):"")+
     R("Bu ay karta ödənilib",(cm.paid?"−":"")+fmt(cm.paid)+" ₼")+
     (cm.taksit?R("Taksit ödənilib","−"+fmt(cm.taksit)+" ₼"):"")+
     R("Qalıq borc",fmt(cm.end)+" ₼","left sep"+(cm.end<=0?" ok":""))+
