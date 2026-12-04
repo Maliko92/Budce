@@ -1323,7 +1323,21 @@ function renderMonthPay(){
   const y=cur.y, m=cur.m, mk=`${y}-${pad(m+1)}`, pm=paid[mk]||{}, idx=y*12+m, nowIdx=now.getFullYear()*12+now.getMonth();
   const fd=firstDataKey(), today=now.getDate(), card=plan.card, sym={on:"✓",late:"!",open:"",empty:"+",pre:""};
   let total=0, paidS=0, n=0, done=0; const rows=[];
+  // every taksit on the card is one row: "Birkart taksit" with the month's total; one tap ticks them all
+  const tks=plan.fixed.filter(isCardTk).map(f=>({f,due:dueAmount(f,mk),on:!!pm[f.key]})).filter(t=>t.due>0||t.on);
+  let tkDone=false;
   plan.fixed.forEach(f=>{
+    if(isCardTk(f)){
+      if(tkDone||!tks.length) return; tkDone=true;
+      const amt=rnd2(tks.reduce((t,x)=>t+(x.due>0?x.due:Number(x.f.amount||0)),0)), allOn=tks.every(x=>x.on), someOn=tks.some(x=>x.on);
+      const st=allOn?"on":mk<fd?"pre":idx<nowIdx?"late":"open";
+      total+=amt; n++; if(allOn){paidS+=amt; done++}
+      const tag=st==="late"?"gecikib":tks.length>1?`${tks.length} taksit${someOn&&!allOn?" · bir hissəsi ✓":""}`:"";
+      rows.push(`<li class="mp ${st}" data-pay="${mk}|@cardtk"><span class="mpi">${sym[st]}</span>
+        <span class="grow"><b>${esc((card&&card.name)||"Kart")} taksit</b>${tag?`<span class="mpt">${tag}</span>`:""}</span>
+        <span class="num mpv">${fmt(amt)} ₼</span></li>`);
+      return;
+    }
     const due=dueAmount(f,mk), on=!!pm[f.key];
     if(f.debt&&due<=0&&!on) return;                       // loan already closed
     const amt=on&&due<=0?Number(f.amount||0):due;
@@ -1925,7 +1939,13 @@ function yearTable(Y){
   // loans and the card instalment, then bills and kindergarten
   const card=plan.card, isLoan=f=>f.debt||f.key==="ipoteka"||(card&&f.key===card.taksit);
   const cardSpent=(f,key)=>paidAmt(f,key);
-  const loanRows=plan.fixed.filter(isLoan).map(f=>{
+  const tkFs=plan.fixed.filter(isCardTk);
+  const loanRows=plan.fixed.filter(isLoan).filter(f=>!(isCardTk(f)&&f!==tkFs[0])).map(f=>{
+    if(isCardTk(f)){            // all card taksits in one row
+      const vals=M.map(x=>{const v=tkFs.map(t=>paidAmt(t,x.key)).filter(v=>v!=null); return v.length?rnd2(v.reduce((a,b)=>a+b,0)):null;});
+      const n=Y>=now.getFullYear()?Math.max(0,...tkFs.map(monthsLeft)):0;
+      return row(`${card.name||"Kart"} taksit`,vals,n?{sub:monthsTxt(n)}:{});
+    }
     const isCard=card&&f.key===card.taksit, vals=M.map(x=>isCard?cardSpent(f,x.key):paidAmt(f,x.key)), left=f.debt?debtLeft(f):null;
     if(!isCard&&f.debt&&left<=0&&!vals.some(v=>v!=null)) return null;
     const n=Y>=now.getFullYear()?monthsLeft(f):0;
@@ -2540,7 +2560,12 @@ $("tabDay").onclick=()=>setView("day");
 $("tabMonth").onclick=()=>setView("month");
 $("mpList").addEventListener("click",ev=>{
   const b=ev.target.closest("[data-pay]"); if(!b) return;
-  const [key,fk]=b.dataset.pay.split("|"), f=plan.fixed.find(x=>x.key===fk);
+  const [key,fk]=b.dataset.pay.split("|");
+  if(fk==="@cardtk"){                       // all the card's taksits of the month together
+    const ks=plan.fixed.filter(isCardTk).filter(f=>dueAmount(f,key)>0||(paid[key]&&paid[key][f.key])).map(f=>f.key);
+    const on=!ks.every(k=>paid[key]&&paid[key][k]); paid[key]={...(paid[key]||{})}; ks.forEach(k=>paid[key][k]=on);
+    render(); savePaid(key).catch(()=>toast("Yadda saxlanmadı")); return;}
+  const f=plan.fixed.find(x=>x.key===fk);
   if(f&&f.variable){openBill(key,f); return;}
   togglePaid(key,fk);
 });
