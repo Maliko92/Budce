@@ -566,6 +566,7 @@ details summary{cursor:pointer;font-weight:600}
       <div class="lgr"><span>Gəlir</span><b id="lgInc"></b></div>
       <div class="lgr" id="lgCardPayRow"><span id="lgCardPayLbl">Karta ödənilib</span><b id="lgCardPay"></b></div>
       <div class="lgr"><span>Ödənişlər (kredit, taksit, kommunal)</span><b id="lgPay"></b></div>
+      <div class="lgr kid" id="lgCovRow"><span id="lgCovLbl">bunun kartla ödənən hissəsi (taksitə bölünüb)</span><b id="lgCov"></b></div>
       <div class="lgr"><span>Nağd xərclər</span><b id="lgCash"></b></div>
       <div class="lgr total"><span id="lgOwnLbl">Bu maaşdan qalan</span><b id="lgOwn"></b></div>
       <div class="lgr kid" id="lgCardRow"><span>kartla alınıb (gələn ay karta ödənəcək)</span><b id="lgCard"></b></div>
@@ -742,6 +743,7 @@ details summary{cursor:pointer;font-weight:600}
       <div class="field"><label class="label" for="tkBought">Alış tarixi</label><input id="tkBought" type="date" required></div>
       <div class="field"><label class="label" for="tkFirst">İlk ödəniş ayı</label><input id="tkFirst" type="month" required></div>
     </div>
+    <div class="field"><label class="label" for="tkCovers">Bununla nə ödənib</label><select id="tkCovers"></select></div>
     <div class="sub" id="tkHint"></div>
     <div class="btnrow"><button class="btn primary" type="submit">Əlavə et</button><button class="btn" type="button" id="tkClose">Bağla</button></div>
   </form>
@@ -1013,6 +1015,15 @@ function migrateV18(){
   }
   plan.v18=true; lsSet("plan",plan);
 }
+function migrateV19(){
+  if(plan.v19) return;
+  if(plan.card&&!plan.fixed.some(f=>/ninja/i.test(f.name||""))){
+    const f={key:"tkninja",name:`${plan.card.name||"Birkart"} taksit · Ninjadebet`,amount:80.79,day:null,rate:0,
+      onCard:true,bought:"2026-12-04",firstPay:"2027-01",debt:{total:484.7,from:"2027-01",left:484.7},covers:"ipoteka",coversMk:"2026-12"};
+    let at=-1; plan.fixed.forEach((x,i)=>{if(isCardTk(x)) at=i;}); plan.fixed.splice(at>=0?at+1:plan.fixed.length,0,f);
+  }
+  plan.v19=true; lsSet("plan",plan);
+}
 function moveHousehold(){
   let moved=0; expenses.forEach(e=>{if(e.cat!=="evesya"&&/manatliq|1001|xirdavat/.test(norm(e.note||""))){e.cat="evesya"; moved++;}});
   if(moved) lsSet("expenses",expenses);
@@ -1065,7 +1076,7 @@ function migrateBanks(){
 }
 async function boot(){
   plan=lsGet("plan",plan); expenses=lsGet("expenses",[]); paid=lsGet("paid",{}); car=lsGet("car",[]);
-  migratePlan(); migrateBanks(); migrateV3(); migrateV4(); migrateV5(); migrateV6(); migrateV7(); migrateV8(); migrateV9(); migrateV10(); migrateV11(); migrateV12(); migrateV13(); migrateV14(); migrateV15(); migrateV16(); migrateV17(); migrateV18();
+  migratePlan(); migrateBanks(); migrateV3(); migrateV4(); migrateV5(); migrateV6(); migrateV7(); migrateV8(); migrateV9(); migrateV10(); migrateV11(); migrateV12(); migrateV13(); migrateV14(); migrateV15(); migrateV16(); migrateV17(); migrateV18(); migrateV19();
   $("status").textContent="Məlumatlar bu telefonda saxlanılır.";
   try{ if(navigator.storage&&navigator.storage.persist) navigator.storage.persist() }catch(e){}
   let seen=null; try{seen=localStorage.getItem("welcomeDone")}catch(e){}
@@ -1270,7 +1281,7 @@ function renderIncome(mk){
   $("incLeft").hidden=net==null;
   if(net!=null){
     const v=r=>Number(r.vals[i]||0), inc=v(T.inc), cp=v(T.cardPay), pay=rnd2(v(T.loans)+v(T.bills)), cash=v(T.cash), cu=v(T.cardUse);
-    const own=rnd2(inc-cp-pay-cash);
+    const cov=-v(T.covered), own=rnd2(inc-cp-pay-cash+cov);
     const neg=x=>(x>0?"−":"")+fmt0(Math.abs(x))+" ₼", sg=x=>(x<0?"−":x>0?"+":"")+fmt0(Math.abs(x))+" ₼";
     const put=(id,t,c)=>{$(id).textContent=t; $(id).style.color=c||"";}, col=x=>x<0?"var(--bad)":"var(--ok)";
     put("lgInc",(est?"≈":"")+fmt0(inc)+" ₼");
@@ -1278,6 +1289,7 @@ function renderIncome(mk){
     const days=cardPays().filter(p=>payMonthOf(p.d)===mk).map(p=>dNum(p.d).slice(0,5));
     $("lgCardPayRow").hidden=!cp; $("lgCardPayLbl").textContent=`Karta ödənilib${days.length?` (${days.join(", ")})`:""}`; put("lgCardPay",neg(cp));
     put("lgPay",neg(pay)); put("lgCash",neg(cash));
+    $("lgCovRow").hidden=!cov; put("lgCov","+"+fmt0(cov)+" ₼");
     put("lgOwn",(est?"≈":"")+sg(own),col(own));
     $("lgCardRow").hidden=!cu; put("lgCard",fmt0(cu)+" ₼");
     // the months before: their money carried over (a minus = taken from savings); then all together
@@ -1935,7 +1947,12 @@ function yearTable(Y){
   const cardPay=row("Karta ödənilib",M.map(x=>{if(!card||beforeStart(x.key)) return null; const v=sumPays(p=>payMonthOf(p.d)===x.key); return v?v:null;}));
   const cash=row("Nağd xərc",M.map((x,m)=>daily.vals[m]==null?null:rnd2(daily.vals[m]-cu[m])),{key:"day",kids:[...catRows,...(cu.some(Boolean)?[row("kartla alınanlar",cu.map(v=>v?-v:null))]:[])]});
   // result
-  const all=sumOf("Cəmi xərc",[loans,bills,cardPay,cash],{cls:"grand"});
+  // a fixed payment paid with the card and split into instalments (e.g. the mortgage): that month it took no money;
+  // the money goes out later, with each taksit ✓
+  const cov=M.map(x=>{if(beforeStart(x.key)) return null; const v=rnd2(plan.fixed.filter(f=>f.onCard&&f.covers&&f.coversMk===x.key)
+    .reduce((t,f)=>t+Number((f.debt&&f.debt.total)||0),0)); return v?-v:null;});
+  const covered=row("Kartla ödənib",cov,{sub:"taksitə bölünüb"});
+  const all=sumOf("Cəmi xərc",[loans,bills,covered,cardPay,cash],{cls:"grand"});
   // what is left carries into the next month (a minus too): left = carried in + income − spent.
   // It runs from the start month on, across years; the first month starts from the money in hand then (Settings).
   const sk=plan.start||firstDataKey(), sy=Number(sk.slice(0,4)), sc=Number(plan.startCash)||0;
@@ -1950,7 +1967,7 @@ function yearTable(Y){
   const dv=M.map(x=>x.active?rnd2(debtFs.reduce((t,f)=>t+debtLeft(f,x.key),0)+(card?cardDebtAt(`${x.key}-31`):0)):null);
   const last=[...dv].reverse().find(v=>v!=null);
   const debt=row("Borc qalığı",dv,{cls:"info",sub:"ayın sonunda",total:last==null?null:last});
-  return {M,rows:[inc,carry,loans,bills,cardPay,cash,all,net,cardUse,debt],inc,carry,loans,bills,cardPay,cash,cardUse,daily,all,net};
+  return {M,rows:[inc,carry,loans,bills,...(cov.some(v=>v!=null)?[covered]:[]),cardPay,cash,all,net,cardUse,debt],inc,carry,loans,bills,covered,cardPay,cash,cardUse,daily,all,net};
 }
 function renderYearTable(){
   const T=yearTable(yCur);
@@ -2160,7 +2177,7 @@ function applyBackup(d,from){
     toast(from==="gh"?"GitHub-dakı fayl tanınmadı":"Bu fayl tanınmadı. Ailə Büdcəsindən saxlanmış .json faylını seçin"); return false;}
   if(expenses.length&&!confirm(`Telefondakı ${expenses.length} xərc ${from==="gh"?"GitHub-dakı":"fayldakı"} ${d.expenses.length} xərclə əvəz olunacaq. Davam edilsin?`)) return false;
   const old16=!d.plan.v16;
-  plan=d.plan; paid=d.paid||{}; migratePlan(); migrateBanks(); migrateV3(); migrateV4(); migrateV5(); migrateV6(); migrateV7(); migrateV8(); migrateV9(); migrateV10(); migrateV11(); migrateV12(); migrateV13(); migrateV14(); migrateV15(); migrateV16(); migrateV17(); migrateV18();
+  plan=d.plan; paid=d.paid||{}; migratePlan(); migrateBanks(); migrateV3(); migrateV4(); migrateV5(); migrateV6(); migrateV7(); migrateV8(); migrateV9(); migrateV10(); migrateV11(); migrateV12(); migrateV13(); migrateV14(); migrateV15(); migrateV16(); migrateV17(); migrateV18(); migrateV19();
   expenses=d.expenses.filter(e=>e&&e.date&&e.month&&Number(e.amount)>0).map((e,i)=>({...e,id:String(e.id||("r"+Date.now()+i)),amount:Number(e.amount),cat:e.cat==="benzin"&&!plan.cats.some(c=>c.key==="benzin")?"avto":e.cat==="fond"&&!plan.cats.some(c=>c.key==="fond")?"diger":e.cat}));
   if(old16) moveHousehold();             // a backup from before the household goods category
   if(Array.isArray(d.car)){car=d.car; lsSet("car",car);}
@@ -2535,7 +2552,9 @@ const nextMk=mk=>{const [y,m]=mk.split("-").map(Number); return m===12?`${y+1}-0
 function tkHint(){const t=parseFloat($("tkTotal").value), n=parseInt($("tkMonths").value,10);
   $("tkHint").textContent=t>0&&n>0?`Ayda ${fmt(Math.ceil(t/n*100)/100)} ₼ · ${n} ay`:"";}
 $("tkAdd").onclick=()=>{["tkName","tkTotal"].forEach(id=>$(id).value=""); $("tkMonths").value=6;
-  $("tkBought").value=TODAY; $("tkFirst").value=nextMk(TODAY.slice(0,7)); tkHint(); $("tkSheet").hidden=false; $("tkName").focus();};
+  $("tkBought").value=TODAY; $("tkFirst").value=nextMk(TODAY.slice(0,7));
+  $("tkCovers").innerHTML=`<option value="">Yeni alış (əşya)</option>`+plan.fixed.filter(f=>!isCardTk(f)).map(f=>`<option value="${f.key}">Sabit ödəniş: ${esc(f.bank||f.name)}</option>`).join("");
+  tkHint(); $("tkSheet").hidden=false; $("tkName").focus();};
 ["tkTotal","tkMonths"].forEach(id=>$(id).addEventListener("input",tkHint));
 $("tkClose").onclick=()=>{$("tkSheet").hidden=true};
 $("tkForm").addEventListener("submit",async ev=>{
@@ -2544,6 +2563,7 @@ $("tkForm").addEventListener("submit",async ev=>{
   if(!name||!(total>0)||!(n>0)||!/^\d{4}-\d{2}$/.test(first)){toast("Hamısını yazın"); return;}
   const f={key:"tk"+Date.now().toString(36),name:`${plan.card.name||"Kart"} taksit · ${name}`,amount:Math.ceil(total/n*100)/100,day:null,rate:0,
     onCard:true,bought,firstPay:first,debt:{total,from:first,left:total}};
+  const cv=$("tkCovers").value; if(cv){f.covers=cv; f.coversMk=bought.slice(0,7);}   // a month's payment made with the card
   // after the other card taksits
   let at=-1; plan.fixed.forEach((x,i)=>{if(isCardTk(x)) at=i;}); plan.fixed.splice(at>=0?at+1:plan.fixed.length,0,f);
   $("tkSheet").hidden=true; render();
